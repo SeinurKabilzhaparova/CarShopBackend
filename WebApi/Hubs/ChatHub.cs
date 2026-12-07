@@ -38,6 +38,9 @@ public class ChatHub:Hub
         var room = GetRoomName(senderID, receiver, listing);
         
         await Clients.Group(room).SendAsync("ReceiveMessage", Message);
+        // The recipient may not have opened (or even discovered) this room yet.
+        await Clients.User(receiver.ToString())
+            .SendAsync("ConversationAvailable", new ConversationRef(listing, senderID));
         
     }
 
