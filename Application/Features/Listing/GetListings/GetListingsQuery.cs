@@ -12,5 +12,7 @@ public record GetListingsQuery(
     int? MileageFrom = null,
     int? MileageTo = null,
     string? Sort = null,
-    int? Limit = null
+    int? Limit = null,
+    string? Currency = null,
+    Guid? ExcludeId = null
 );

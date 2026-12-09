@@ -99,16 +99,19 @@ public class ListingController : ControllerBase
         [FromQuery] int? mileageTo,
         [FromQuery] string? sort,
         [FromQuery] int? limit,
+        [FromQuery] string? currency,
+        [FromQuery] Guid? excludeId,
         CancellationToken cancellationToken)
     {
         if (priceFrom < 0 || priceTo < 0 || priceFrom > priceTo ||
             mileageFrom < 0 || mileageTo < 0 || mileageFrom > mileageTo ||
-            limit is < 1 or > 300)
+            limit is < 1 or > 300 ||
+            (currency is not null && (currency.Length != 3 || currency.Any(letter => !char.IsAsciiLetter(letter)))))
             return BadRequest(new { message = "Invalid catalogue filter range." });
 
         var listings = await _getListingsHandler.Handle(
             new GetListingsQuery(city, brand, model, year, priceFrom, priceTo, fuelType,
-                transmission, mileageFrom, mileageTo, sort, limit), cancellationToken);
+                transmission, mileageFrom, mileageTo, sort, limit, currency, excludeId), cancellationToken);
         return Ok(listings);
     }
 

@@ -5,6 +5,7 @@ namespace CarShopFinal.Domain.Interfaces;
 
 public interface IListingRepository
 {
+    Task<List<CatalogueTerm>> GetPublishedTermsAsync(CancellationToken cancellationToken = default);
     Task<List<Listing>> FindPublishedAsync(CatalogueFilter filter, CancellationToken cancellationToken = default);
     Task CreateListing(Listing listing);
     Task<bool> HasListingForCar(Guid carId);

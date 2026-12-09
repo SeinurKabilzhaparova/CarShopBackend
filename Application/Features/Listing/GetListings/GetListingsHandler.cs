@@ -14,7 +14,8 @@ public class GetListingsHandler(IListingRepository listingRepository)
             Normalize(query.City), Normalize(query.Brand), Normalize(query.Model), query.Year,
             query.PriceFrom, query.PriceTo, Normalize(query.FuelType), Normalize(query.Transmission),
             query.MileageFrom, query.MileageTo, Normalize(query.Sort),
-            query.Limit is int limit ? Math.Clamp(limit, 1, 300) : null);
+            query.Limit is int limit ? Math.Clamp(limit, 1, 300) : null,
+            query.Currency?.Trim().ToUpperInvariant(), query.ExcludeId);
 
         return listingRepository.FindPublishedAsync(filter, cancellationToken);
     }

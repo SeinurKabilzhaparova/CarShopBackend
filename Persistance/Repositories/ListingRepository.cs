@@ -15,12 +15,21 @@ public class ListingRepository:IListingRepository
         _db = db;
     }
     
+    private IQueryable<Listing> PublishedInventory() =>
+        _db.Listings.AsNoTracking().Where(listing => listing.ListingStatus == ListingStatus.Published
+            && listing.Status == ModerationStatus.Approved
+            && listing.Car.Status == CarStatus.InStock);
+
+    public Task<List<CatalogueTerm>> GetPublishedTermsAsync(CancellationToken cancellationToken = default) =>
+        PublishedInventory()
+            .Select(item => new CatalogueTerm(item.Car.Brand, item.Car.Model, item.City, item.Car.FuelType, item.Car.Transmission))
+            .Distinct().ToListAsync(cancellationToken);
+
     public Task<List<Listing>> FindPublishedAsync(CatalogueFilter filter, CancellationToken cancellationToken = default)
     {
-        var query = _db.Listings.AsNoTracking().Include(listing => listing.Car)
-            .Where(listing => listing.ListingStatus == ListingStatus.Published
-                && listing.Status == ModerationStatus.Approved
-                && listing.Car.Status == CarStatus.InStock);
+        IQueryable<Listing> query = PublishedInventory().Include(listing => listing.Car);
+        if (filter.ExcludeId is { } excluded) query = query.Where(item => item.Id != excluded);
+        if (!string.IsNullOrEmpty(filter.Currency)) query = query.Where(item => item.Car.Price.Currency.ToUpper() == filter.Currency);
         if (filter.City is { } city) query = query.Where(item => EF.Functions.Collate(item.City.Trim(), "und-x-icu").ToLower() == city);
         if (filter.Brand is { } brand) query = query.Where(item => EF.Functions.Collate(item.Car.Brand.Trim(), "und-x-icu").ToLower() == brand);
         if (filter.Model is { } model) query = query.Where(item => EF.Functions.Collate(item.Car.Model.Trim(), "und-x-icu").ToLower() == model);
