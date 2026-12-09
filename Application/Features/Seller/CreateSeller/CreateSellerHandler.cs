@@ -19,7 +19,8 @@ public class CreateSellerHandler
             request.CompanyCity, 
             request.CompanyAddress,
             request.CompanyPhoneNumber, 
-            request.CompanyEmail
+            request.CompanyEmail,
+            request.Kind
             );
         await _seller.AddSeller(seller);
         return seller.Id;

@@ -6,6 +6,7 @@ using CarShopFinal.Application.Features.Listing.GetListingById;
 using CarShopFinal.Application.Features.Listing.GetListings;
 using CarShopFinal.Application.Features.Listing.RejectListing;
 using CarShopFinal.Application.Features.Listing.UpdateListing;
+using CarShopFinal.Domain.Enums;
 using CarShopFinal.Domain.Interfaces;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -58,6 +59,9 @@ public class ListingController : ControllerBase
     {
         var seller = await GetCurrentSeller();
         if (seller is null) return Forbid();
+        if (!await _createListingHandler.IsOwned(request.CarId, seller.Id)) return NotFound();
+        if (await _listings.HasListingForCar(request.CarId))
+            return Conflict(new ProblemDetails { Detail = "This vehicle already has a listing." });
 
         var fileNames = new List<string>();
         foreach (var photo in photos)
@@ -86,22 +90,47 @@ public class ListingController : ControllerBase
         [FromQuery] string? city,
         [FromQuery] string? brand,
         [FromQuery] string? model,
-        [FromQuery] string? year,
+        [FromQuery] int? year,
         [FromQuery] decimal? priceFrom,
         [FromQuery] decimal? priceTo,
-        [FromQuery] string? listingStatus,
-        [FromQuery] string? moderationStatus)
+        [FromQuery] string? fuelType,
+        [FromQuery] string? transmission,
+        [FromQuery] int? mileageFrom,
+        [FromQuery] int? mileageTo,
+        [FromQuery] string? sort,
+        [FromQuery] int? limit,
+        [FromQuery] string? currency,
+        [FromQuery] Guid? excludeId,
+        CancellationToken cancellationToken)
     {
+        if (priceFrom < 0 || priceTo < 0 || priceFrom > priceTo ||
+            mileageFrom < 0 || mileageTo < 0 || mileageFrom > mileageTo ||
+            limit is < 1 or > 300 ||
+            (currency is not null && (currency.Length != 3 || currency.Any(letter => !char.IsAsciiLetter(letter)))))
+            return BadRequest(new { message = "Invalid catalogue filter range." });
+
         var listings = await _getListingsHandler.Handle(
-            new GetListingsQuery(city, brand, model, year, priceFrom, priceTo, listingStatus, moderationStatus));
+            new GetListingsQuery(city, brand, model, year, priceFrom, priceTo, fuelType,
+                transmission, mileageFrom, mileageTo, sort, limit, currency, excludeId), cancellationToken);
         return Ok(listings);
     }
 
     [HttpGet("{id:guid}")]
-    public async Task<IActionResult> GetListing(Guid id)
+    public async Task<IActionResult> GetListing(Guid id, [FromServices] IAuthorizationService authorization)
     {
         var listing = await _getListingByIdHandler.Handle(new GetListingByIdQuery(id));
         if (listing is null) return NotFound();
+
+        // Sold listings remain accessible by their old links, while unpublished drafts
+        // are visible only to the owner or a configured moderator.
+        if (listing.ListingStatus == ListingStatus.Draft)
+        {
+            var seller = await GetCurrentSeller();
+            if (listing.SellerId != seller?.Id &&
+                !(await authorization.AuthorizeAsync(User, "ModerateListings")).Succeeded)
+                return NotFound();
+        }
+
         return Ok(listing);
     }
 
@@ -109,18 +138,41 @@ public class ListingController : ControllerBase
     [HttpPut("{id:guid}")]
     public async Task<IActionResult> UpdateListing(Guid id, [FromBody] UpdateListingRequest request)
     {
-        if (!await OwnsListing(id)) return NotFound();
-        await _updateListingHandler.Handle(new UpdateListingCommand(id, request.City, request.Description));
-        return NoContent();
+        var listing = await GetOwnedListing(id);
+        if (listing is null) return NotFound();
+        if (listing.ListingStatus == ListingStatus.Sold)
+            return Conflict(new ProblemDetails { Detail = "A sold listing cannot be edited." });
+        if (listing.City == request.City && listing.Description == request.Description)
+            return NoContent();
+
+        return await _updateListingHandler.Handle(new UpdateListingCommand(id, listing.SellerId, request.City, request.Description))
+            ? NoContent()
+            : Conflict(new ProblemDetails { Detail = "The listing changed; reload it and try again." });
     }
 
     [Authorize]
     [HttpDelete("{id:guid}")]
     public async Task<IActionResult> DeleteListing(Guid id)
     {
-        if (!await OwnsListing(id)) return NotFound();
-        await _deleteListingHandler.Handle(new DeleteListingCommand(id));
-        return NoContent();
+        var listing = await GetOwnedListing(id);
+        if (listing is null) return NotFound();
+
+        return await _deleteListingHandler.Handle(new DeleteListingCommand(id, listing.SellerId))
+            ? NoContent()
+            : Conflict(new ProblemDetails { Detail = "Only drafts without conversations can be deleted." });
+    }
+
+    [Authorize]
+    [HttpPut("{id:guid}/sold")]
+    public async Task<IActionResult> MarkSold(Guid id)
+    {
+        var listing = await GetOwnedListing(id);
+        if (listing is null) return NotFound();
+        if (listing.ListingStatus == ListingStatus.Sold) return NoContent();
+
+        return await _listings.TryMarkSold(id, listing.SellerId)
+            ? NoContent()
+            : Conflict(new ProblemDetails { Detail = "Only published listings can be marked sold." });
     }
 
     private async Task<CarShopFinal.Domain.Models.Seller?> GetCurrentSeller()
@@ -131,29 +183,39 @@ public class ListingController : ControllerBase
         return await _sellers.GetSellerByUserId(userId);
     }
 
-    private async Task<bool> OwnsListing(Guid id)
+    private async Task<CarShopFinal.Domain.Models.Listing?> GetOwnedListing(Guid id)
     {
         var seller = await GetCurrentSeller();
-        if (seller is null) return false;
+        if (seller is null) return null;
 
         var listing = await _getListingByIdHandler.Handle(new GetListingByIdQuery(id));
-        return listing?.SellerId == seller.Id;
+        return listing?.SellerId == seller.Id ? listing : null;
     }
+
+    [Authorize(Policy = "ModerateListings")]
+    [HttpGet("moderation/queue")]
+    public async Task<IActionResult> GetModerationQueue(CancellationToken cancellationToken)
+        => Ok(await _listings.GetModerationQueue(cancellationToken));
+
 
     [Authorize(Policy = "ModerateListings")]
     [HttpPut("{id:guid}/approve")]
     public async Task<IActionResult> ApproveListing(Guid id)
     {
-        await _approveListingHandler.Handle(new ApproveListingCommand(id));
-        return NoContent();
+        if (await _listings.GetListing(id) is null) return NotFound();
+        return await _approveListingHandler.Handle(new ApproveListingCommand(id))
+            ? NoContent()
+            : Conflict(new ProblemDetails { Detail = "Only pending drafts can be moderated." });
     }
 
     [Authorize(Policy = "ModerateListings")]
     [HttpPut("{id:guid}/reject")]
     public async Task<IActionResult> RejectListing(Guid id)
     {
-        await _rejectListingHandler.Handle(new RejectListingCommand(id));
-        return NoContent();
+        if (await _listings.GetListing(id) is null) return NotFound();
+        return await _rejectListingHandler.Handle(new RejectListingCommand(id))
+            ? NoContent()
+            : Conflict(new ProblemDetails { Detail = "Only pending drafts can be moderated." });
     }
 }
 

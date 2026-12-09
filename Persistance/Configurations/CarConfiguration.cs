@@ -9,6 +9,10 @@ public class CarConfiguration : IEntityTypeConfiguration<Car>
     public void Configure(EntityTypeBuilder<Car> builder)
     {
         builder.HasKey(x => x.Id);
+        builder.HasOne<Seller>()
+            .WithMany()
+            .HasForeignKey(x => x.OwnerSellerId)
+            .OnDelete(DeleteBehavior.SetNull);
         
         builder.Property(x => x.Brand)
             .IsRequired()
@@ -17,6 +21,9 @@ public class CarConfiguration : IEntityTypeConfiguration<Car>
         builder.Property(x => x.Model)
             .IsRequired()
             .HasMaxLength(100);
+
+        builder.Property(x => x.FuelType).HasMaxLength(40);
+        builder.Property(x => x.Transmission).HasMaxLength(40);
 
         builder.OwnsOne(x => x.Vin, vin =>
         {

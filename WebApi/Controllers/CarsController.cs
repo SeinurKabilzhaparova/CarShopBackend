@@ -1,12 +1,10 @@
+using System.Security.Claims;
+using CarShopFinal.Domain.Interfaces;
 using CarShopFinal.Application.Features.Car.CreateCar;
-using CarShopFinal.Application.Features.Car.DeleteCar;
 using CarShopFinal.Application.Features.Car.GetAllCars;
 using CarShopFinal.Application.Features.Car.GetFilteredCar;
 using CarShopFinal.Application.Features.Car.GetSingleCar;
-using CarShopFinal.Application.Features.Car.ReserveCar;
-using CarShopFinal.Application.Features.Car.UpdateCar;
 using CarShopFinal.Domain.Models;
-using CarShopFinal.Domain.ValueObjects;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -20,33 +18,33 @@ public class CarsController : ControllerBase
     private readonly GetFilteredCarHandler _getFilteredCarHandler;
     private readonly GetAllCarsHandler _getAllCarsHandler;
     private readonly GetSingleCarHandler _getSingleCarHandler;
-    private readonly UpdateCarHandler _updateCarHandler;
-    private readonly DeleteCarHandler _deleteCarHandler;
-    private readonly ReserveCarHandler _reserveCarHandler;
+    private readonly ISellerRepository _sellers;
 
     public CarsController(
         CreateCarHandler createCarHandler,
         GetFilteredCarHandler getFilteredCarHandler,
         GetAllCarsHandler getAllCarsHandler,
         GetSingleCarHandler getSingleCarHandler,
-        UpdateCarHandler updateCarHandler,
-        DeleteCarHandler deleteCarHandler,
-        ReserveCarHandler reserveCarHandler)
+        ISellerRepository sellers)
     {
         _createCarHandler = createCarHandler;
         _getFilteredCarHandler = getFilteredCarHandler;
         _getAllCarsHandler = getAllCarsHandler;
         _getSingleCarHandler = getSingleCarHandler;
-        _updateCarHandler = updateCarHandler;
-        _deleteCarHandler = deleteCarHandler;
-        _reserveCarHandler = reserveCarHandler;
+        _sellers = sellers;
     }
 
     [Authorize]
     [HttpPost]
     public async Task<IActionResult> CreateCar([FromBody] CreateCarRequest request)
     {
-        var command = new CreateCarCommand(request.Brand, request.Model, request.Price, request.Currency, request.Year, new VIN(request.Vin));
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId))
+            return Forbid();
+        var seller = await _sellers.GetSellerByUserId(userId);
+        if (seller is null) return Forbid();
+
+        var command = new CreateCarCommand(seller.Id, request.Brand, request.Model, request.Price, request.Currency, request.Year, new VIN(request.Vin),
+            request.Mileage, request.FuelType, request.Transmission);
         var carId = await _createCarHandler.Handle(command);
         return Ok(carId);
     }
@@ -73,39 +71,8 @@ public class CarsController : ControllerBase
         return Ok(car);
     }
 
-    [Authorize]
-    [HttpPut("{id:guid}")]
-    public async Task<IActionResult> UpdateCar(Guid id, [FromBody] UpdateCarRequest request)
-    {
-        var command = new UpdateCarCommand(id, request.Brand, request.Model, request.Year, request.Vin, request.Price, request.Currency);
-        await _updateCarHandler.Handle(command);
-        return NoContent();
-    }
-
-    [Authorize]
-    [HttpDelete("{id:guid}")]
-    public async Task<IActionResult> DeleteCar(Guid id)
-    {
-        await _deleteCarHandler.DeleteAsync(new DeleteCarCommand(id));
-        return NoContent();
-    }
-
-    [Authorize]
-    [HttpPut("{id:guid}/reserve")]
-    public async Task<IActionResult> ReserveCar(Guid id)
-    {
-        await _reserveCarHandler.Handle(new ReserveCarCommand(id));
-        return NoContent();
-    }
+    // Vehicle edits and sales must go through the seller listing workflow.
 }
 
-public record CreateCarRequest(string Brand, string Model, decimal Price, string Currency, int Year, string Vin);
-public record UpdateCarRequest(string Brand, string Model, int Year, string Vin, decimal Price, string Currency);
-
-/* PRAVKA
-   private readonly GetAllCarsHandler _getAllCarsHandler;
-   private readonly GetSingleCarHandler _getSingleCarHandler;
-   private readonly UpdateCarHandler _updateCarHandler;
-   private readonly DeleteCarHandler _deleteCarHandler;
-   private readonly ReserveCarHandler _reserveCarHandler;
-*/
+public record CreateCarRequest(string Brand, string Model, decimal Price, string Currency, int Year, string Vin,
+    int? Mileage = null, string? FuelType = null, string? Transmission = null);

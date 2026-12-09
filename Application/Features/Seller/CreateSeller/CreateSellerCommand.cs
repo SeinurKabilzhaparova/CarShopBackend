@@ -1,3 +1,5 @@
+using CarShopFinal.Domain.Enums;
+
 namespace CarShopFinal.Application.Features.Seller.CreateSeller;
 
 public record CreateSellerCommand(
@@ -6,5 +8,6 @@ public record CreateSellerCommand(
     string CompanyCity,
     string CompanyAddress,
     string CompanyPhoneNumber,
-    string CompanyEmail
+    string CompanyEmail,
+    SellerKind Kind = SellerKind.Private
     );

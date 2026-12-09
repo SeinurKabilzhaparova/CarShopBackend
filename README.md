@@ -28,3 +28,9 @@ Register with `email` and `password` at `POST /api/auth/register`. The same acco
 Create a personal seller profile at `POST /seller/private` using `name`, `city`, `phone`, and `email`. The existing `POST /seller` accepts business details. Both use the signed-in account and return the seller ID. Each account can have one seller profile. Look up your own profile at `GET /seller/me`.
 
 `POST /api/listing` uses the current account's seller profile. Submit `carId`, `city`, `description`, and `photos` as multipart form data. Only the listing owner can edit or delete it. Configure moderator account IDs with `Moderation__UserIds__0`, `Moderation__UserIds__1`, and so on to enable approval and rejection.
+
+## Catalogue and synthetic demo inventory
+
+`GET /api/listing` returns approved, published vehicles in stock. Optional filters can be combined: `city`, `brand`, `model`, `year`, `priceFrom`, `priceTo`, `fuelType`, `transmission`, `mileageFrom` and `mileageTo`. `sort` accepts `price-asc`, `price-desc`, `year-asc`, `year-desc`, `mileage-asc`, and `mileage-desc`. Unknown mileage sorts last; prices are sorted within each currency, not converted. An optional `limit` accepts 1–300. Mileage is in kilometres.
+
+Against a local or isolated demo database, start Compose with `CARSHOP_DEMO_DATA=true docker compose up --build` after setting the local signing key. Without Compose, set `DemoData__Enabled=true` and run the API in `Development` after applying migrations. Seeding inserts 24 fictional vehicles across three demo profiles, including same-model cars from different sellers. It is off by default, never deletes existing data, does not recreate a vehicle with an existing synthetic VIN and never runs outside Development. Demo accounts have generated, undisclosed passwords. To test buyer/seller messaging, use two accounts you create in the isolated demo database.

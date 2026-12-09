@@ -1,7 +1,9 @@
 using System.Security.Claims;
 using CarShopFinal.Domain.Interfaces;
+using CarShopFinal.WebApi.Hubs;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.SignalR;
 
 namespace CarShopFinal.WebApi.Controllers;
 
@@ -12,9 +14,12 @@ namespace CarShopFinal.WebApi.Controllers;
 public class ChatController:ControllerBase
 {
     private readonly IChatMessageRepository _chatMessageRepository;
-    public ChatController(IChatMessageRepository chatMessageRepository)
+    private readonly IHubContext<ChatHub> _hub;
+
+    public ChatController(IChatMessageRepository chatMessageRepository, IHubContext<ChatHub> hub)
     {
         _chatMessageRepository = chatMessageRepository;
+        _hub = hub;
     }
 
     [HttpGet("conversations")]
@@ -31,6 +36,26 @@ public class ChatController:ControllerBase
         var me = GetMe();
         var messages = await _chatMessageRepository.GetAllMessagesAsync(me, userId, listingId);
         return Ok(messages);
+    }
+
+    [HttpGet("unread")]
+    public async Task<IActionResult> GetUnread(CancellationToken cancellationToken)
+    {
+        return Ok(await _chatMessageRepository.GetUnreadAsync(GetMe(), cancellationToken));
+    }
+
+    [HttpPost("read/{listingId:guid}/{senderId:guid}/{throughId:guid}")]
+    public async Task<IActionResult> MarkAsRead(
+        Guid listingId, Guid senderId, Guid throughId, CancellationToken cancellationToken)
+    {
+        var receipt = await _chatMessageRepository.MarkAsReadAsync(
+            GetMe(), senderId, listingId, throughId, cancellationToken);
+        if (receipt is null) return NotFound();
+
+        // Both actual participants can update read receipts on their open devices.
+        await _hub.Clients.Users(new[] { senderId.ToString(), receipt.ReceiverId.ToString() })
+            .SendAsync("ReceiveMarkAsRead", receipt);
+        return Ok(receipt);
     }
 
     private Guid GetMe()

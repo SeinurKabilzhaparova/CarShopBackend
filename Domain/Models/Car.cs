@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using CarShopFinal.Domain.Enums;
 using CarShopFinal.Domain.ValueObjects;
 using Microsoft.EntityFrameworkCore;
@@ -7,9 +8,14 @@ namespace CarShopFinal.Domain.Models;
 public class Car : AggregateRoot
 {
     public Listing? Listing { get; private set; }
+    [JsonIgnore]
+    public Guid? OwnerSellerId { get; private set; }
     public string Brand {get; private set; }
     public string Model {get; private set; }
     public int Year {get; private set; }
+    public int? Mileage { get; private set; }
+    public string? FuelType { get; private set; }
+    public string? Transmission { get; private set; }
 
     public VIN Vin {get; private set; }
     public Money Price {get; private set; }
@@ -18,13 +24,19 @@ public class Car : AggregateRoot
 
     private Car() { }
 
-    public Car(string brand, string model, int year, VIN vin, Money price)
+    public Car(string brand, string model, int year, VIN vin, Money price,
+        int? mileage = null, string? fuelType = null, string? transmission = null, Guid? ownerSellerId = null)
     {
         ValidateBrand(brand);
         ValidateModel(model);
         ValidateYear(year);
+        if (mileage < 0) throw new ArgumentOutOfRangeException(nameof(mileage));
+        Mileage = mileage;
+        FuelType = OptionalSpec(fuelType);
+        Transmission = OptionalSpec(transmission);
 
         Id = Guid.NewGuid();
+        OwnerSellerId = ownerSellerId;
         Brand = brand;
         Model = model;
         Year = year;
@@ -83,6 +95,14 @@ public class Car : AggregateRoot
         SetUpdatedAt();
     }
 
+    private static string? OptionalSpec(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return null;
+        var trimmed = value.Trim();
+        if (trimmed.Length > 40) throw new ArgumentException("Vehicle specification must be at most 40 characters.");
+        return trimmed;
+    }
+
     private void ValidateYear(int year)
     {
         var currentYear = DateTime.UtcNow.Year;
@@ -98,8 +118,8 @@ public class Car : AggregateRoot
     {
         if(string.IsNullOrWhiteSpace(brand))
             throw new ArgumentException("Brand cannot be empty.");
-        if(brand.Length > 10)
-            throw new ArgumentException("Brand cannot be longer than 10 characters.");
+        if(brand.Length > 100)
+            throw new ArgumentException("Brand cannot be longer than 100 characters.");
     }
 
     private void ValidateModel(string model)

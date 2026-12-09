@@ -1,3 +1,5 @@
+using System.Threading.RateLimiting;
+using CarShopFinal.Infrastructure.Services;
 using System.Security.Claims;
 using System.Text;
 using CarShopFinal.Persistance;
@@ -80,25 +82,32 @@ builder.Services.AddOpenApi();
 builder.Services.AddApplication();
 builder.Services.AddPersistance(builder.Configuration);
 builder.Services.AddSignalR();
-builder.Services.AddCors(options =>
+builder.Services.AddHttpClient<GeminiCatalogClient>(client => client.Timeout = TimeSpan.FromSeconds(18));
+builder.Services.AddRateLimiter(options =>
 {
-    options.AddPolicy("dev", policy =>
-    {
-        policy
-            .SetIsOriginAllowed(origin =>
-            {
-                if (!Uri.TryCreate(origin, UriKind.Absolute, out var uri)) return false;
-                return uri.Host == "localhost" || uri.Host == "127.0.0.1";
-            })
-            .AllowAnyMethod()
-            .AllowAnyHeader()
-            .AllowCredentials();
-    });
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddPolicy("assistant", context => RateLimitPartition.GetFixedWindowLimiter(
+        context.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? context.Connection.RemoteIpAddress?.ToString() ?? "guest",
+        _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = 12, Window = TimeSpan.FromMinutes(1), QueueLimit = 0, AutoReplenishment = true
+        }));
 });
+var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins")
+    .GetChildren().Select(entry => entry.Value?.TrimEnd('/'))
+    .OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
+builder.Services.AddCors(options => options.AddPolicy("frontend", policy =>
+    policy.SetIsOriginAllowed(origin =>
+    {
+        if (allowedOrigins.Contains(origin)) return true;
+        return builder.Environment.IsDevelopment() && Uri.TryCreate(origin, UriKind.Absolute, out var uri)
+            && (uri.Host == "localhost" || uri.Host == "127.0.0.1");
+    })
+    .AllowAnyMethod().AllowAnyHeader().AllowCredentials()));
 
 var app = builder.Build();
 
-app.UseCors("dev");
+app.UseCors("frontend");
 
 if (app.Environment.IsDevelopment())
 {
@@ -112,13 +121,15 @@ app.UseStaticFiles();
 
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseRateLimiter();
 
 app.MapControllers();
 
 app.MapHub<ChatHub>("/hub/chat");
 
-using (var scope = app.Services.CreateScope())
+if (app.Environment.IsDevelopment() && app.Configuration.GetValue<bool>("DemoData:Enabled"))
 {
+    using var scope = app.Services.CreateScope();
     var seeder = scope.ServiceProvider.GetRequiredService<CarShopFinal.Persistance.Seeding.DataSeeder>();
     await seeder.SeedAsync();
 }

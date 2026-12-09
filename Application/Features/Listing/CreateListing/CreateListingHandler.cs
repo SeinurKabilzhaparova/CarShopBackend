@@ -14,11 +14,22 @@ public class CreateListingHandler
         _carRepository = carRepository;
     }
 
+    private async Task<Domain.Models.Car?> GetOwnedCar(Guid carId, Guid sellerId)
+    {
+        var car = await _carRepository.GetByIdAsync(carId);
+        return car?.OwnerSellerId == sellerId ? car : null;
+    }
+
+    public async Task<bool> IsOwned(Guid carId, Guid sellerId)
+        => await GetOwnedCar(carId, sellerId) is not null;
+
     public async Task<Guid> Handle(CreateListingCommand request)
     {
-        //PRAVKA: Nujna mashina dlya togo chtoby zakinut' v listing
-        var car = await _carRepository.GetByIdAsync(request.CarId)
+        var car = await GetOwnedCar(request.CarId, request.SellerId)
             ?? throw new NotFoundException("Car", request.CarId);
+
+        if (await _listingRepository.HasListingForCar(car.Id))
+            throw new InvalidOperationException("This vehicle already has a listing.");
 
         var listing = new Domain.Models.Listing(request.SellerId, null, car, 0, request.City,
             request.Description, request.CarImages);

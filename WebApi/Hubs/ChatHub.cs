@@ -38,17 +38,10 @@ public class ChatHub:Hub
         var room = GetRoomName(senderID, receiver, listing);
         
         await Clients.Group(room).SendAsync("ReceiveMessage", Message);
+        // The recipient may not have opened (or even discovered) this room yet.
+        await Clients.User(receiver.ToString())
+            .SendAsync("ConversationAvailable", new { ListingId = listing, OtherUserId = senderID, MessageId = Message.Id });
         
-    }
-
-    public async Task MarkAsRead(string senderId, string listingID)
-    {
-        var sender = Guid.Parse(senderId);
-        var receiver = GetMe();
-        var listing = Guid.Parse(listingID);
-        await _chatMessageRepository.MarkAsReadAsync(receiver, sender, listing);
-        var room = GetRoomName(receiver, sender, listing);
-        await Clients.Group(room).SendAsync("ReceiveMarkAsRead", sender);
     }
 
     private static string GetRoomName(Guid me, Guid userID, Guid listingID)

@@ -1,3 +1,5 @@
+using CarShopFinal.Domain.Enums;
+
 namespace CarShopFinal.Domain.Models;
 
 public class Seller:AggregateRoot
@@ -11,13 +13,19 @@ public class Seller:AggregateRoot
     public string CompanyAddress { get; private set; }
     public string CompanyPhoneNumber { get; private set; }
     public string CompanyEmail { get; private set; }
+    public SellerKind Kind { get; private set; }
     public bool IsVerified { get; private set; }
     
     private Seller() { }
 
     public Seller(string companyName, Guid userId, string companyCity, string companyAddress, string companyPhoneNumber,
-        string companyEmail)
+        string companyEmail, SellerKind kind = SellerKind.Private)
     {
+        if (!Enum.IsDefined(kind))
+            throw new ArgumentOutOfRangeException(nameof(kind));
+        if (kind == SellerKind.Dealership && string.IsNullOrWhiteSpace(companyAddress))
+            throw new ArgumentException("Dealership address cannot be empty.", nameof(companyAddress));
+
         ValidateName(companyName);
         ValidateEmail(companyEmail);
         ValidateCity(companyCity);
@@ -25,6 +33,7 @@ public class Seller:AggregateRoot
         
         Id = Guid.NewGuid();
         UserId = userId;
+        Kind = kind;
         CompanyName = companyName;
         CompanyCity = companyCity;
         CompanyAddress = companyAddress;
