@@ -19,7 +19,7 @@ public class CreateCarHandler
                 command.model,
                 command.year,
                 command.vin,
-                new Money(command.price, command.currency)
+                new Money(command.price, command.currency), command.mileage, command.fuelType, command.transmission, command.OwnerSellerId
             );
 
             await _carRepository.AddAsync(car);

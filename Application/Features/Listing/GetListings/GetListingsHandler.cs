@@ -1,39 +1,21 @@
 using CarShopFinal.Domain.Interfaces;
+using CarShopFinal.Domain.ValueObjects;
 
 namespace CarShopFinal.Application.Features.Listing.GetListings;
 
-public class GetListingsHandler
+public class GetListingsHandler(IListingRepository listingRepository)
 {
-    private readonly IListingRepository _listingRepository;
-
-    public GetListingsHandler(IListingRepository listingRepository)
+    public Task<List<Domain.Models.Listing>> Handle(GetListingsQuery query, CancellationToken cancellationToken = default)
     {
-        _listingRepository = listingRepository;
-    }
+        static string? Normalize(string? value) =>
+            string.IsNullOrWhiteSpace(value) ? null : value.Trim().ToLowerInvariant();
 
-    public async Task<List<Domain.Models.Listing>> Handle(GetListingsQuery query)
-    {
-        if (query.City != null)
-            return await _listingRepository.GetListingsByCity(query.City);
+        var filter = new CatalogueFilter(
+            Normalize(query.City), Normalize(query.Brand), Normalize(query.Model), query.Year,
+            query.PriceFrom, query.PriceTo, Normalize(query.FuelType), Normalize(query.Transmission),
+            query.MileageFrom, query.MileageTo, Normalize(query.Sort),
+            query.Limit is int limit ? Math.Clamp(limit, 1, 300) : null);
 
-        if (query.Brand != null)
-            return await _listingRepository.GetListingsByBrand(query.Brand);
-
-        if (query.Model != null)
-            return await _listingRepository.GetListingsByModel(query.Model);
-
-        if (query.Year != null)
-            return await _listingRepository.GetListingsByYear(query.Year);
-
-        if (query.PriceFrom != null || query.PriceTo != null)
-            return await _listingRepository.GetListingsByPrice(query.PriceFrom ?? 0, query.PriceTo ?? decimal.MaxValue);
-
-        if (query.ModerationStatus != null)
-            return await _listingRepository.GetListingsByModerationStatus(query.ModerationStatus);
-
-        if (query.ListingStatus != null)
-            return await _listingRepository.GetListingsByListingStatus(query.ListingStatus);
-
-        return await _listingRepository.GetListingsByListingStatus("Published");
+        return listingRepository.FindPublishedAsync(filter, cancellationToken);
     }
 }

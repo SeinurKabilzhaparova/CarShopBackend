@@ -1,3 +1,4 @@
+using CarShopFinal.Domain.Enums;
 using CarShopFinal.Domain.Interfaces;
 using CarShopFinal.Domain.Models;
 using CarShopFinal.Domain.ValueObjects;
@@ -6,105 +7,92 @@ using Microsoft.EntityFrameworkCore;
 
 namespace CarShopFinal.Persistance.Seeding;
 
-public class DataSeeder
+public class DataSeeder(CarDbContext db, IPasswordHasher hasher)
 {
-    private readonly CarDbContext _db;
-    private readonly IPasswordHasher _hasher;
+    private sealed record SellerSeed(string Name, string City, SellerKind Kind);
+    private sealed record CarSeed(int Index, int Seller, string Brand, string Model,
+        int Year, int Mileage, decimal Price, string Fuel, string Transmission);
 
-    public DataSeeder(CarDbContext db, IPasswordHasher hasher)
-    {
-        _db = db;
-        _hasher = hasher;
-    }
+    private static readonly SellerSeed[] SellerSeeds =
+    [
+        new("CarShop Demo Prague", "Prague", SellerKind.Dealership),
+        new("CarShop Demo Brno", "Brno", SellerKind.Dealership),
+        new("Demo private seller", "Ostrava", SellerKind.Private)
+    ];
+
+    private static readonly CarSeed[] CarSeeds =
+    [
+        new(1, 0, "Škoda", "Octavia", 2021, 74000, 389000, "Diesel", "Manual"),
+        new(2, 1, "Škoda", "Octavia", 2020, 98000, 339000, "Diesel", "Automatic"),
+        new(3, 2, "Škoda", "Octavia", 2022, 47000, 435000, "Petrol", "Automatic"),
+        new(4, 0, "Škoda", "Octavia", 2023, 32000, 459000, "Petrol", "Manual"),
+        new(5, 0, "Volkswagen", "Golf", 2020, 84000, 329000, "Petrol", "Manual"),
+        new(6, 1, "Volkswagen", "Golf", 2021, 61000, 389000, "Petrol", "Automatic"),
+        new(7, 2, "Volkswagen", "Golf", 2018, 151000, 245000, "Diesel", "Manual"),
+        new(8, 0, "Toyota", "Corolla", 2021, 54000, 425000, "Hybrid", "Automatic"),
+        new(9, 1, "Toyota", "Corolla", 2022, 34000, 479000, "Hybrid", "Automatic"),
+        new(10, 2, "Toyota", "Corolla", 2019, 101000, 325000, "Petrol", "Manual"),
+        new(11, 0, "Tesla", "Model 3", 2022, 42000, 629000, "Electric", "Automatic"),
+        new(12, 1, "Tesla", "Model 3", 2021, 69000, 539000, "Electric", "Automatic"),
+        new(13, 0, "BMW", "X3", 2020, 96000, 595000, "Diesel", "Automatic"),
+        new(14, 1, "BMW", "X3", 2022, 52000, 779000, "Petrol", "Automatic"),
+        new(15, 2, "BMW", "X3", 2018, 166000, 429000, "Diesel", "Automatic"),
+        new(16, 0, "Hyundai", "i30", 2022, 26000, 355000, "Petrol", "Manual"),
+        new(17, 1, "Hyundai", "i30", 2020, 78000, 285000, "Petrol", "Manual"),
+        new(18, 0, "Kia", "Ceed", 2019, 94000, 269000, "Petrol", "Manual"),
+        new(19, 1, "Kia", "Ceed", 2022, 45000, 375000, "Diesel", "Manual"),
+        new(20, 2, "Ford", "Focus", 2018, 115000, 195000, "Petrol", "Manual"),
+        new(21, 0, "Ford", "Focus", 2021, 66000, 319000, "Petrol", "Automatic"),
+        new(22, 1, "Audi", "A4", 2021, 73000, 539000, "Diesel", "Automatic"),
+        new(23, 0, "Audi", "A4", 2019, 112000, 439000, "Petrol", "Automatic"),
+        new(24, 1, "Mercedes-Benz", "C 220", 2022, 49000, 715000, "Diesel", "Automatic")
+    ];
 
     public async Task SeedAsync()
     {
-        // Re-seed if all listings have no images (stale seed data)
-        if (await _db.Listings.AnyAsync())
-        {
-            var listings = await _db.Listings.ToListAsync();
-            if (listings.Any(l => l.CarImages.Count > 0)) return;
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        // Serialize demo seeding across process starts sharing this PostgreSQL database.
+        await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(91741062)");
 
-            // Wipe stale data so we can re-seed with images
-            _db.Listings.RemoveRange(listings);
-            _db.Cars.RemoveRange(_db.Cars);
-            _db.Sellers.RemoveRange(_db.Sellers);
-            _db.User.RemoveRange(_db.User);
-            await _db.SaveChangesAsync();
+        var sellers = new List<Seller>();
+        for (var i = 0; i < SellerSeeds.Length; i++)
+        {
+            var profile = SellerSeeds[i];
+            var email = $"carshop-demo-{i + 1}@example.invalid";
+            var user = await db.User.SingleOrDefaultAsync(item => item.email == email);
+            if (user is null)
+            {
+                // Intentionally do not ship a usable password for seeded profiles.
+                user = new User(email, hasher.HashPassword(Guid.NewGuid().ToString("N")), "PrivateSeller");
+                db.User.Add(user);
+            }
+
+            var seller = await db.Sellers.SingleOrDefaultAsync(item => item.UserId == user.Id);
+            if (seller is null)
+            {
+                seller = new Seller(profile.Name, user.Id, profile.City, "Demo inventory (not a real address)",
+                    "+420000000000", email, profile.Kind);
+                db.Sellers.Add(seller);
+            }
+            sellers.Add(seller);
         }
 
-        // Seller user
-        var user = new User("dealer@carhub.com", _hasher.HashPassword("dealer123"), "PrivateSeller");
-        await _db.User.AddAsync(user);
-        await _db.SaveChangesAsync();
-
-        var seller = new Seller(
-            companyName: "CARHUB Demo",
-            userId: user.Id,
-            companyCity: "Almaty",
-            companyAddress: "1 Showroom Ave",
-            companyPhoneNumber: "+7 727 123 4567",
-            companyEmail: "dealer@carhub.com"
-        );
-        await _db.Sellers.AddAsync(seller);
-        await _db.SaveChangesAsync();
-
-        // Cars + listings
-        var seed = new[]
+        foreach (var sample in CarSeeds)
         {
-            new
-            {
-                Car    = new Car("Tesla", "Model S Plaid",  2024, new VIN("1HGCM82633A123456"), new Money(89990m,  "USD")),
-                City   = "Almaty",
-                Desc   = "Ludicrous mode. 1020 hp. 0–60 in 1.99 s. Single owner, factory warranty.",
-                Images = new List<string> { "https://images.unsplash.com/photo-1617788138017-80ad40651399?w=800&q=80" }
-            },
-            new
-            {
-                Car    = new Car("BMW",   "M4 Competition", 2024, new VIN("WBSDX9C51BC123457"), new Money(74900m,  "USD")),
-                City   = "Astana",
-                Desc   = "Competition package. Carbon fibre roof. BMW Individual paint. Every factory option.",
-                Images = new List<string> { "https://images.unsplash.com/photo-1555215695-3004980ad54e?w=800&q=80" }
-            },
-            new
-            {
-                Car    = new Car("Porsche", "911 Carrera",  2023, new VIN("WP0AA2A91JS123458"), new Money(115000m, "USD")),
-                City   = "Almaty",
-                Desc   = "PDK. Sport Chrono. PASM. Sport exhaust. Stunning in GT Silver Metallic.",
-                Images = new List<string> { "https://images.unsplash.com/photo-1614162692292-7ac56d7f7f1e?w=800&q=80" }
-            },
-            new
-            {
-                Car    = new Car("Mercedes", "GLE 450",     2024, new VIN("4JGFB4JB8HA123459"), new Money(68500m,  "USD")),
-                City   = "Shymkent",
-                Desc   = "4MATIC hybrid. Burmester sound. Panoramic roof. AMG Line. 8k miles.",
-                Images = new List<string> { "https://images.unsplash.com/photo-1618843479313-40f8afb4b4d8?w=800&q=80" }
-            },
-            new
-            {
-                Car    = new Car("Audi",  "Q8 e-tron",      2024, new VIN("WA1LAAGE4JB123460"), new Money(72400m,  "USD")),
-                City   = "Almaty",
-                Desc   = "Electric quattro AWD. 300 mile range. Valcona leather. B&O 3D Premium Sound.",
-                Images = new List<string> { "https://images.unsplash.com/photo-1606664515524-ed2f786a0bd6?w=800&q=80" }
-            },
-            new
-            {
-                Car    = new Car("Jaguar", "F-Type R",      2023, new VIN("SAJWA6BT4FMK23461"), new Money(98000m,  "USD")),
-                City   = "Almaty",
-                Desc   = "5.0L Supercharged V8, 575 hp. AWD. Carbon ceramic brakes. British Racing Green.",
-                Images = new List<string> { "https://images.unsplash.com/photo-1544636331-e26879cd4d9b?w=800&q=80" }
-            },
-        };
+            var vin = $"ZZZDEMOCAR{sample.Index:D7}";
+            if (await db.Cars.AnyAsync(item => item.Vin.Value == vin)) continue;
 
-        foreach (var item in seed)
-        {
-            await _db.Cars.AddAsync(item.Car);
-            await _db.SaveChangesAsync();
-
-            var listing = new Listing(seller.Id, null, item.Car, 0, item.City, item.Desc, item.Images);
+            var seller = sellers[sample.Seller];
+            var car = new Car(sample.Brand, sample.Model, sample.Year, new VIN(vin), new Money(sample.Price, "CZK"),
+                sample.Mileage, sample.Fuel, sample.Transmission, seller.Id);
+            var listing = new Listing(seller.Id, null, car, 0, SellerSeeds[sample.Seller].City,
+                "Fictional demo listing for catalogue testing. Not offered for sale.", []);
             listing.Approve();
-            await _db.Listings.AddAsync(listing);
-            await _db.SaveChangesAsync();
+            db.Cars.Add(car);
+            db.Listings.Add(listing);
         }
+
+        await db.SaveChangesAsync();
+        await transaction.CommitAsync();
     }
 }

@@ -1,6 +1,7 @@
 using CarShopFinal.Domain.Enums;
 using CarShopFinal.Domain.Interfaces;
 using CarShopFinal.Domain.Models;
+using CarShopFinal.Domain.ValueObjects;
 using CarShopFinal.Persistance.Context;
 using Microsoft.EntityFrameworkCore;
 
@@ -14,10 +15,93 @@ public class ListingRepository:IListingRepository
         _db = db;
     }
     
+    public Task<List<Listing>> FindPublishedAsync(CatalogueFilter filter, CancellationToken cancellationToken = default)
+    {
+        var query = _db.Listings.AsNoTracking().Include(listing => listing.Car)
+            .Where(listing => listing.ListingStatus == ListingStatus.Published
+                && listing.Status == ModerationStatus.Approved
+                && listing.Car.Status == CarStatus.InStock);
+        if (filter.City is { } city) query = query.Where(item => EF.Functions.Collate(item.City.Trim(), "und-x-icu").ToLower() == city);
+        if (filter.Brand is { } brand) query = query.Where(item => EF.Functions.Collate(item.Car.Brand.Trim(), "und-x-icu").ToLower() == brand);
+        if (filter.Model is { } model) query = query.Where(item => EF.Functions.Collate(item.Car.Model.Trim(), "und-x-icu").ToLower() == model);
+        if (filter.Year is { } year) query = query.Where(item => item.Car.Year == year);
+        if (filter.PriceFrom is { } min) query = query.Where(item => item.Car.Price.Amount >= min);
+        if (filter.PriceTo is { } max) query = query.Where(item => item.Car.Price.Amount <= max);
+        if (filter.FuelType is { } fuel) query = query.Where(item => item.Car.FuelType != null && EF.Functions.Collate(item.Car.FuelType, "und-x-icu").ToLower() == fuel);
+        if (filter.Transmission is { } transmission) query = query.Where(item => item.Car.Transmission != null && EF.Functions.Collate(item.Car.Transmission, "und-x-icu").ToLower() == transmission);
+        if (filter.MileageFrom is { } minKm) query = query.Where(item => item.Car.Mileage >= minKm);
+        if (filter.MileageTo is { } maxKm) query = query.Where(item => item.Car.Mileage <= maxKm);
+
+        var sorted = filter.Sort switch
+        {
+            "price-asc" => query.OrderBy(item => item.Car.Price.Currency).ThenBy(item => item.Car.Price.Amount),
+            "price-desc" => query.OrderBy(item => item.Car.Price.Currency).ThenByDescending(item => item.Car.Price.Amount),
+            "year-asc" => query.OrderBy(item => item.Car.Year),
+            "year-desc" => query.OrderByDescending(item => item.Car.Year),
+            "mileage-asc" => query.OrderBy(item => item.Car.Mileage == null).ThenBy(item => item.Car.Mileage),
+            "mileage-desc" => query.OrderBy(item => item.Car.Mileage == null).ThenByDescending(item => item.Car.Mileage),
+            _ => query.OrderByDescending(item => item.CreatedAt)
+        };
+        var results = sorted.ThenBy(item => item.Id);
+        return (filter.Limit is int limit ? results.Take(limit) : results).ToListAsync(cancellationToken);
+    }
+
+    public Task<bool> HasListingForCar(Guid carId)
+        => _db.Listings.AnyAsync(listing => listing.CarId == carId);
+
     public async Task CreateListing(Listing listing)
     {
         await _db.Listings.AddAsync(listing);
         await _db.SaveChangesAsync();
+    }
+
+    public Task<List<Listing>> GetModerationQueue(CancellationToken cancellationToken)
+    {
+        return _db.Listings.AsNoTracking().Include(l => l.Car)
+            .Where(l => l.ListingStatus == ListingStatus.Draft && l.Status == null)
+            .OrderBy(l => l.CreatedAt).ThenBy(l => l.Id)
+            .Take(100).ToListAsync(cancellationToken);
+    }
+
+    public async Task<bool> TryModerate(Guid listingId, bool approve)
+    {
+        var moderated = approve ? ModerationStatus.Approved : ModerationStatus.Rejected;
+        var state = approve ? ListingStatus.Published : ListingStatus.Draft;
+        return await _db.Listings
+            .Where(l => l.Id == listingId && l.ListingStatus == ListingStatus.Draft && l.Status == null)
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(l => l.Status, (ModerationStatus?)moderated)
+                .SetProperty(l => l.ListingStatus, state)
+                .SetProperty(l => l.UpdatedAt, (DateTime?)DateTime.UtcNow)) == 1;
+    }
+
+    public async Task<bool> TryMarkSold(Guid listingId, Guid sellerId)
+    {
+        return await _db.Listings
+            .Where(l => l.Id == listingId && l.SellerId == sellerId && l.ListingStatus == ListingStatus.Published)
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(l => l.ListingStatus, ListingStatus.Sold)
+                .SetProperty(l => l.UpdatedAt, (DateTime?)DateTime.UtcNow)) == 1;
+    }
+
+    public async Task<bool> TryUpdateForSeller(Guid listingId, Guid sellerId, string city, string description)
+    {
+        return await _db.Listings
+            .Where(l => l.Id == listingId && l.SellerId == sellerId && l.ListingStatus != ListingStatus.Sold)
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(l => l.City, city)
+                .SetProperty(l => l.Description, description)
+                .SetProperty(l => l.Status, (ModerationStatus?)null)
+                .SetProperty(l => l.ListingStatus, ListingStatus.Draft)
+                .SetProperty(l => l.UpdatedAt, (DateTime?)DateTime.UtcNow)) == 1;
+    }
+
+    public async Task<bool> TryDeleteDraft(Guid listingId, Guid sellerId)
+    {
+        return await _db.Listings
+            .Where(l => l.Id == listingId && l.SellerId == sellerId && l.ListingStatus == ListingStatus.Draft
+                && !_db.ChatMessages.Any(message => message.listingID == l.Id))
+            .ExecuteDeleteAsync() == 1;
     }
 
     public async Task<List<Listing>> GetBySellerId(Guid sellerId)

@@ -4,9 +4,13 @@ public record GetListingsQuery(
     string? City = null,
     string? Brand = null,
     string? Model = null,
-    string? Year = null,
+    int? Year = null,
     decimal? PriceFrom = null,
     decimal? PriceTo = null,
-    string? ListingStatus = null,
-    string? ModerationStatus = null
+    string? FuelType = null,
+    string? Transmission = null,
+    int? MileageFrom = null,
+    int? MileageTo = null,
+    string? Sort = null,
+    int? Limit = null
 );

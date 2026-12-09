@@ -1,10 +1,18 @@
 using CarShopFinal.Domain.Models;
+using CarShopFinal.Domain.ValueObjects;
 
 namespace CarShopFinal.Domain.Interfaces;
 
 public interface IListingRepository
 {
+    Task<List<Listing>> FindPublishedAsync(CatalogueFilter filter, CancellationToken cancellationToken = default);
     Task CreateListing(Listing listing);
+    Task<bool> HasListingForCar(Guid carId);
+    Task<List<Listing>> GetModerationQueue(CancellationToken cancellationToken);
+    Task<bool> TryModerate(Guid listingId, bool approve);
+    Task<bool> TryMarkSold(Guid listingId, Guid sellerId);
+    Task<bool> TryUpdateForSeller(Guid listingId, Guid sellerId, string city, string description);
+    Task<bool> TryDeleteDraft(Guid listingId, Guid sellerId);
     Task<List<Listing>> GetBySellerId(Guid sellerId);
     Task<Listing?> GetListing(Guid id);
     Task DeleteListing(Listing listing);

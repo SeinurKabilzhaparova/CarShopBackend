@@ -37,13 +37,27 @@ namespace CarShopFinal.Migrations
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("FuelType")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<int?>("Mileage")
+                        .HasColumnType("integer");
+
                     b.Property<string>("Model")
                         .IsRequired()
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
 
+                    b.Property<Guid?>("OwnerSellerId")
+                        .HasColumnType("uuid");
+
                     b.Property<int>("Status")
                         .HasColumnType("integer");
+
+                    b.Property<string>("Transmission")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
 
                     b.Property<DateTime?>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
@@ -52,6 +66,8 @@ namespace CarShopFinal.Migrations
                         .HasColumnType("integer");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("OwnerSellerId");
 
                     b.ToTable("Cars");
                 });
@@ -245,6 +261,9 @@ namespace CarShopFinal.Migrations
                     b.Property<bool>("IsVerified")
                         .HasColumnType("boolean");
 
+                    b.Property<int>("Kind")
+                        .HasColumnType("integer");
+
                     b.Property<DateTime?>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -296,6 +315,11 @@ namespace CarShopFinal.Migrations
 
             modelBuilder.Entity("CarShopFinal.Domain.Models.Car", b =>
                 {
+                    b.HasOne("CarShopFinal.Domain.Models.Seller", null)
+                        .WithMany()
+                        .HasForeignKey("OwnerSellerId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.OwnsOne("CarShopFinal.Domain.ValueObjects.Money", "Price", b1 =>
                         {
                             b1.Property<Guid>("CarId")

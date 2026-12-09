@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using CarShopFinal.Domain.Enums;
 using Microsoft.AspNetCore.Authorization;
 using CarShopFinal.Application.Features.Seller.CreateSeller;
 using CarShopFinal.Application.Features.Seller.GetSellerByEmail;
@@ -39,9 +40,15 @@ public class SellerController:ControllerBase
 
     [Authorize]
     [HttpPost]
-    public async Task<IActionResult> CreateSeller([FromBody] CreateSellerCommand command)
+    public async Task<IActionResult> CreateSeller([FromBody] CreateSellerRequest request)
     {
-        return await CreateForCurrentUser(command);
+        if (!Enum.IsDefined(request.Kind))
+            return BadRequest(new ProblemDetails { Detail = "Unknown seller type." });
+        if (request.Kind == SellerKind.Dealership && string.IsNullOrWhiteSpace(request.CompanyAddress))
+            return BadRequest(new ProblemDetails { Detail = "Dealership address is required." });
+        return await CreateForCurrentUser(new CreateSellerCommand(
+            request.CompanyName, Guid.Empty, request.CompanyCity, request.CompanyAddress,
+            request.CompanyPhoneNumber, request.CompanyEmail, request.Kind));
     }
 
     [Authorize]
@@ -69,22 +76,24 @@ public class SellerController:ControllerBase
     {
         var seller = await _getSellerById.Handle(new GetSellerByIdQuery(query.id));
         if (seller is null) return NotFound();
-        return Ok(seller);
+        return Ok(new { seller.Id, seller.UserId, seller.CompanyName, seller.CompanyCity, seller.IsVerified, seller.Kind });
     }
 
+    [Authorize]
     [HttpGet("email")]
     public async Task<IActionResult> GetSellerByEmail([FromQuery] string email)
     {
         var seller = await _getSellerByEmail.Handle(new GetSellerByEmailQuery(email));
-        if (seller is null) return NotFound();
+        if (seller is null || !await OwnsSeller(seller.Id)) return NotFound();
         return Ok(seller);
     }
 
+    [Authorize]
     [HttpGet("UserId")]
     public async Task<IActionResult> GetSellerByUserId([FromQuery] Guid userId)
     {
         var seller = await _getSellerByUserID.Handle(new GetSellerByUserIDQuery(userId));
-        if (seller is null) return NotFound();
+        if (seller is null || !await OwnsSeller(seller.Id)) return NotFound();
         return Ok(seller);
     }
 
@@ -126,5 +135,8 @@ public class SellerController:ControllerBase
         return NoContent();
     }
 }
+
+public record CreateSellerRequest(string CompanyName, string CompanyCity, string CompanyAddress,
+    string CompanyPhoneNumber, string CompanyEmail, SellerKind Kind = SellerKind.Private);
 
 public record CreatePrivateSellerRequest(string Name, string City, string Phone, string Email);

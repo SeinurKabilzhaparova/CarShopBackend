@@ -28,16 +28,31 @@ public class ChatMessageRepository:IChatMessageRepository
             .OrderBy(z => z.CreatedAt).ToListAsync();
     }
 
-    public async Task MarkAsReadAsync(Guid senderID, Guid receiverID, Guid listingID)
+    public async Task<ConversationRead?> MarkAsReadAsync(
+        Guid receiverId, Guid senderId, Guid listingId, Guid throughId, CancellationToken cancellationToken)
     {
-        var messages= await _context.ChatMessages
-            .Where(c => c.listingID == listingID && c.senderID == senderID && c.receiverID == receiverID && c.isRead == false)
-            .OrderBy(z => z.CreatedAt).ToListAsync();
-        foreach (var message in messages)
-        {
-            message.MarkAsRead();
-        }
-        await _context.SaveChangesAsync();
+        var incoming = _context.ChatMessages.Where(m =>
+            m.receiverID == receiverId && m.senderID == senderId && m.listingID == listingId);
+        var through = await incoming.Where(m => m.Id == throughId)
+            .Select(m => (DateTime?)m.CreatedAt)
+            .SingleOrDefaultAsync(cancellationToken);
+        if (through is null) return null;
+
+        var now = DateTime.UtcNow;
+        await incoming.Where(m => !m.isRead && m.CreatedAt <= through.Value)
+            .ExecuteUpdateAsync(update => update
+                .SetProperty(m => m.isRead, true)
+                .SetProperty(m => m.UpdatedAt, (DateTime?)now), cancellationToken);
+        return new ConversationRead(listingId, senderId, receiverId, through.Value);
+    }
+
+    public Task<List<UnreadConversation>> GetUnreadAsync(Guid receiverId, CancellationToken cancellationToken)
+    {
+        return _context.ChatMessages
+            .Where(m => m.receiverID == receiverId && !m.isRead)
+            .GroupBy(m => new { m.listingID, m.senderID })
+            .Select(g => new UnreadConversation(g.Key.listingID, g.Key.senderID, g.Count()))
+            .ToListAsync(cancellationToken);
     }
 
     public async Task<List<ConversationRef>> GetConversationsAsync(Guid userID)

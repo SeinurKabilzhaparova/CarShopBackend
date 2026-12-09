@@ -38,6 +38,11 @@ services:
       - "5107:8080"
     environment:
       ASPNETCORE_ENVIRONMENT: Development
+      DemoData__Enabled: "${CARSHOP_DEMO_DATA:-false}"
+      Gemini__ApiKey: "${Gemini__ApiKey:-}"
+      Gemini__Model: "${Gemini__Model:-}"
+      Moderation__UserIds__0: "${Moderation__UserIds__0:-}"
+      Cors__AllowedOrigins__0: "${Cors__AllowedOrigins__0:-}"
       ASPNETCORE_URLS: http://+:8080
       ConnectionStrings__DefaultConnection: "Host=postgres;Port=5432;Database=carshop;Username=postgres;Password=password"
       Redis__ConnectionString: "redis:6379"
